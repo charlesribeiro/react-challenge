@@ -73,6 +73,10 @@ app.post("/api/bookings", (req: Request, res: Response) => {
   const slot = slots.find((s) => s.id === slotId);
   if (!slot) return res.status(404).json({ error: "slot not found" });
 
+  debugger;
+
+  console.log("slot", slot);
+
   // Is it already taken?
   const alreadyBooked = bookings.some((b) => b.slotId === slotId);
   if (alreadyBooked) {
