@@ -73,27 +73,25 @@ app.post("/api/bookings", (req: Request, res: Response) => {
   const slot = slots.find((s) => s.id === slotId);
   if (!slot) return res.status(404).json({ error: "slot not found" });
 
-  debugger;
-
-  console.log("slot", slot);
-
-  // Is it already taken?
+  // Reserve synchronously so concurrent requests can't both pass the check
+  // before either write lands (check-then-act race with delayed push).
   const alreadyBooked = bookings.some((b) => b.slotId === slotId);
   if (alreadyBooked) {
     return res.status(409).json({ error: "slot already booked" });
   }
 
-  // Simulate the latency of writing to a database
+  const booking: Booking = {
+    id: "b" + (bookings.length + 1),
+    slotId,
+    customerName: customerName ?? "",
+    customerEmail,
+    customerPhone: customerPhone ?? "",
+    createdAt: new Date().toISOString(),
+  };
+  bookings.push(booking);
+
+  // Simulate DB write latency on the response only — slot is already held
   setTimeout(() => {
-    const booking: Booking = {
-      id: "b" + (bookings.length + 1),
-      slotId,
-      customerName: customerName ?? "",
-      customerEmail,
-      customerPhone: customerPhone ?? "",
-      createdAt: new Date().toISOString(),
-    };
-    bookings.push(booking);
     res.status(201).json(booking);
   }, 200);
 });

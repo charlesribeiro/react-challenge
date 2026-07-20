@@ -2,11 +2,35 @@
 // These tests currently pass. That doesn't mean the service is correct.
 //
 // Run after `npm run dev:server` is up:
-//   npx tsx server/index.test.ts
+//   npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+
+type Slot = { id: string; taken: boolean };
+type Booking = { id: string; slotId: string; customerEmail: string };
+
+async function freeSlot(): Promise<Slot> {
+  const slotsResp = await fetch(`${BASE}/api/slots`);
+  const { slots } = await slotsResp.json() as { slots: Slot[] };
+  const free = slots.find((s) => !s.taken);
+  assert.ok(free, "expected at least one free slot to test against");
+  return free;
+}
+
+function postBooking(slotId: string, customerEmail: string) {
+  return fetch(`${BASE}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slotId,
+      customerName: "Test User",
+      customerEmail,
+      customerPhone: "+1 555 0100",
+    }),
+  });
+}
 
 test("GET /api/slots returns a list", async () => {
   const r = await fetch(`${BASE}/api/slots`);
@@ -16,24 +40,41 @@ test("GET /api/slots returns a list", async () => {
 });
 
 test("POST /api/bookings on a free slot returns 201", async () => {
-  // Find a slot id from the list
-  const slotsResp = await fetch(`${BASE}/api/slots`);
-  const { slots } = await slotsResp.json() as { slots: { id: string; taken: boolean }[] };
-  const free = slots.find((s) => !s.taken);
-  assert.ok(free, "expected at least one free slot to test against");
+  const free = await freeSlot();
 
-  const r = await fetch(`${BASE}/api/bookings`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      slotId: free.id,
-      customerName: "Test User",
-      customerEmail: "happy@example.com",
-      customerPhone: "+1 555 0100",
-    }),
-  });
+  const r = await postBooking(free.id, "happy@example.com");
   assert.equal(r.status, 201);
-  const booking = await r.json();
+  const booking = await r.json() as Booking;
   assert.ok(booking.id);
   assert.equal(booking.slotId, free.id);
+});
+
+test("concurrent POSTs for the same slot allow only one booking", async () => {
+  const free = await freeSlot();
+
+  const [a, b] = await Promise.all([
+    postBooking(free.id, "racer-a@example.com"),
+    postBooking(free.id, "racer-b@example.com"),
+  ]);
+
+  const statuses = [a.status, b.status].sort();
+  assert.deepEqual(statuses, [201, 409], "exactly one request should win the slot");
+
+  const winner = a.status === 201 ? a : b;
+  const loser = a.status === 409 ? a : b;
+
+  const booking = await winner.json() as Booking;
+  assert.equal(booking.slotId, free.id);
+
+  const conflict = await loser.json() as { error: string };
+  assert.equal(conflict.error, "slot already booked");
+
+  // Slot must show as taken, and a third attempt must still conflict
+  const slotsResp = await fetch(`${BASE}/api/slots`);
+  const { slots } = await slotsResp.json() as { slots: Slot[] };
+  const slot = slots.find((s) => s.id === free.id);
+  assert.ok(slot?.taken, "winning booking should mark the slot taken");
+
+  const third = await postBooking(free.id, "racer-c@example.com");
+  assert.equal(third.status, 409);
 });
