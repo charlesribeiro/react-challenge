@@ -124,3 +124,42 @@ test("concurrent POSTs for different slots get unique booking IDs", async () => 
     [free[0]!.id, free[1]!.id].sort(),
   );
 });
+
+test("POST /api/bookings rejects missing name and invalid email", async () => {
+  const free = await freeSlot();
+
+  const missingName = await fetch(`${BASE}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slotId: free.id,
+      customerName: "  ",
+      customerEmail: "ok@example.com",
+      customerPhone: "",
+    }),
+  });
+  assert.equal(missingName.status, 400);
+  assert.equal((await missingName.json() as { error: string }).error, "customerName is required");
+
+  const badEmail = await fetch(`${BASE}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slotId: free.id,
+      customerName: "Test User",
+      customerEmail: "not-an-email",
+      customerPhone: "",
+    }),
+  });
+  assert.equal(badEmail.status, 400);
+  assert.equal((await badEmail.json() as { error: string }).error, "valid customerEmail is required");
+});
+
+test("POST /api/bookings responds without artificial delay", async () => {
+  const free = await freeSlot();
+  const started = Date.now();
+  const r = await postBooking(free.id, `fast-${Date.now()}@example.com`);
+  const elapsed = Date.now() - started;
+  assert.equal(r.status, 201);
+  assert.ok(elapsed < 150, `expected fast response, took ${elapsed}ms`);
+});

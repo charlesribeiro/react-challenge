@@ -25,11 +25,18 @@ type Booking = {
   createdAt: string;
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // In-memory data ---------------------------------------------------------
 
-const slots: Slot[] = generateSlots();
+let slots: Slot[] = generateSlots();
+let slotsDay = utcDayKey(new Date());
 const bookings: Booking[] = [];
 let nextBookingId = 1;
+
+function utcDayKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
 
 function generateSlots(): Slot[] {
   // 24 slots, one per hour starting today 00:00 UTC
@@ -47,14 +54,23 @@ function generateSlots(): Slot[] {
   return out;
 }
 
+/** Rebuild today's catalog after UTC midnight; clear stale same-id bookings. */
+function ensureCurrentDaySlots(): void {
+  const day = utcDayKey(new Date());
+  if (day === slotsDay) return;
+  slots = generateSlots();
+  slotsDay = day;
+  bookings.length = 0;
+}
+
 // Routes -----------------------------------------------------------------
 
 const app = express();
 app.use(express.json());
 
 app.get("/api/slots", (_req: Request, res: Response) => {
+  ensureCurrentDaySlots();
   const taken = new Set(bookings.map((b) => b.slotId));
-  // Compare full ISO timestamps so elapsed hours today are excluded
   const nowIso = new Date().toISOString();
   const available = slots
     .filter((s) => s.startsAt > nowIso)
@@ -63,12 +79,19 @@ app.get("/api/slots", (_req: Request, res: Response) => {
 });
 
 app.post("/api/bookings", (req: Request, res: Response) => {
+  ensureCurrentDaySlots();
   const { slotId, customerName, customerEmail, customerPhone } = req.body ?? {};
 
-  console.log("[bookings] new booking request:", JSON.stringify(req.body));
+  console.log("[bookings] new booking request:", { slotId });
 
-  if (!slotId || !customerEmail) {
+  if (typeof slotId !== "string" || !slotId) {
     return res.status(400).json({ error: "slotId and customerEmail are required" });
+  }
+  if (typeof customerName !== "string" || !customerName.trim()) {
+    return res.status(400).json({ error: "customerName is required" });
+  }
+  if (typeof customerEmail !== "string" || !EMAIL_RE.test(customerEmail)) {
+    return res.status(400).json({ error: "valid customerEmail is required" });
   }
 
   const slot = slots.find((s) => s.id === slotId);
@@ -87,22 +110,18 @@ app.post("/api/bookings", (req: Request, res: Response) => {
   const booking: Booking = {
     id: "b" + nextBookingId++,
     slotId,
-    customerName: customerName ?? "",
+    customerName: customerName.trim(),
     customerEmail,
-    customerPhone: customerPhone ?? "",
+    customerPhone: typeof customerPhone === "string" ? customerPhone : "",
     createdAt: new Date().toISOString(),
   };
   bookings.push(booking);
-
-  // Simulate DB write latency on the response only — slot is already held
-  setTimeout(() => {
-    res.status(201).json(booking);
-  }, 200);
+  res.status(201).json(booking);
 });
 
 app.get("/api/bookings/:id", (req: Request, res: Response) => {
   const b = bookings.find((x) => x.id === req.params.id);
-  return b ? res.json(b) : res.status(404).end();
+  return b ? res.json(b) : res.status(404).json({ error: "booking not found" });
 });
 
 const PORT = 3000;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { fetchSlots, createBooking, formatSlot } from "./api";
 import type { Slot } from "./types";
@@ -16,9 +16,33 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const selectedRef = useRef(selected);
+  const submittingRef = useRef(submitting);
+
+  useEffect(() => {
+    selectedRef.current = selected;
+    submittingRef.current = submitting;
+  }, [selected, submitting]);
+
+  function applySlots(next: Slot[]) {
+    setSlots(next);
+    const prev = selectedRef.current;
+    if (!prev || submittingRef.current) return;
+    const latest = next.find((s) => s.id === prev.id);
+    if (!latest || latest.taken) {
+      setSelected(null);
+      if (latest?.taken) {
+        setMessage({
+          kind: "err",
+          text: "That slot was just booked. Please pick another.",
+        });
+      }
+    }
+  }
+
   async function refresh() {
     const next = await fetchSlots();
-    setSlots(next);
+    applySlots(next);
     setLoadError(null);
     return next;
   }
@@ -30,7 +54,7 @@ function App() {
       try {
         const next = await fetchSlots();
         if (cancelled) return;
-        setSlots(next);
+        applySlots(next);
         setLoadError(null);
       } catch (err) {
         if (cancelled) return;
@@ -62,21 +86,6 @@ function App() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
-
-  // Drop selection if the slot disappears or was booked by someone else
-  useEffect(() => {
-    if (!selected || submitting) return;
-    const latest = slots.find((s) => s.id === selected.id);
-    if (!latest || latest.taken) {
-      setSelected(null);
-      if (latest?.taken) {
-        setMessage({
-          kind: "err",
-          text: "That slot was just booked. Please pick another.",
-        });
-      }
-    }
-  }, [slots, selected, submitting]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -131,7 +140,7 @@ function App() {
               setLoadError(null);
               void fetchSlots()
                 .then((next) => {
-                  setSlots(next);
+                  applySlots(next);
                   setLoadError(null);
                 })
                 .catch((err: unknown) => {

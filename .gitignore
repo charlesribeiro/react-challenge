@@ -1,1 +1,5 @@
 /node_modules
+/dist
+/client/dist
+*.log
+.DS_Store
