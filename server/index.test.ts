@@ -39,6 +39,29 @@ test("GET /api/slots returns a list", async () => {
   assert.ok(Array.isArray(body.slots));
 });
 
+test("GET /api/slots omits slots that have already started", async () => {
+  const nowIso = new Date().toISOString();
+  const r = await fetch(`${BASE}/api/slots`);
+  assert.equal(r.status, 200);
+  const { slots } = await r.json() as { slots: { id: string; startsAt: string }[] };
+
+  assert.ok(slots.length > 0, "expected at least one upcoming slot");
+  for (const slot of slots) {
+    assert.ok(
+      slot.startsAt > nowIso,
+      `slot ${slot.id} starts in the past: ${slot.startsAt} <= ${nowIso}`,
+    );
+  }
+});
+
+test("POST /api/bookings rejects a slot that has already started", async () => {
+  // s1 is always generated at today's 00:00 UTC — past for any request after midnight
+  const r = await postBooking("s1", "past-slot@example.com");
+  assert.equal(r.status, 400);
+  const body = await r.json() as { error: string };
+  assert.equal(body.error, "slot is in the past");
+});
+
 test("POST /api/bookings on a free slot returns 201", async () => {
   const free = await freeSlot();
 

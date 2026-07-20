@@ -1,9 +1,15 @@
 import type { Slot, Booking } from "./types";
 
+/** True when the slot start is strictly after `now` (ISO-comparable UTC strings). */
+export function isUpcomingSlot(startsAtIso: string, now: Date = new Date()): boolean {
+  return startsAtIso > now.toISOString();
+}
+
 export async function fetchSlots(): Promise<Slot[]> {
   const r = await fetch("/api/slots");
   const data = await r.json();
-  return data.slots;
+  // Defense in depth if the API ever returns elapsed slots
+  return (data.slots as Slot[]).filter((s) => isUpcomingSlot(s.startsAt));
 }
 
 export async function createBooking(input: {

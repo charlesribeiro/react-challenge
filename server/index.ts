@@ -53,10 +53,10 @@ app.use(express.json());
 
 app.get("/api/slots", (_req: Request, res: Response) => {
   const taken = new Set(bookings.map((b) => b.slotId));
-  // Filter out slots from earlier today using the date prefix
-  const today = new Date().toISOString().slice(0, 10);
+  // Compare full ISO timestamps so elapsed hours today are excluded
+  const nowIso = new Date().toISOString();
   const available = slots
-    .filter((s) => s.startsAt > today)
+    .filter((s) => s.startsAt > nowIso)
     .map((s) => ({ ...s, taken: taken.has(s.id) }));
   res.json({ slots: available });
 });
@@ -72,6 +72,9 @@ app.post("/api/bookings", (req: Request, res: Response) => {
 
   const slot = slots.find((s) => s.id === slotId);
   if (!slot) return res.status(404).json({ error: "slot not found" });
+  if (slot.startsAt <= new Date().toISOString()) {
+    return res.status(400).json({ error: "slot is in the past" });
+  }
 
   // Reserve synchronously so concurrent requests can't both pass the check
   // before either write lands (check-then-act race with delayed push).
