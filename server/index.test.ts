@@ -101,3 +101,26 @@ test("concurrent POSTs for the same slot allow only one booking", async () => {
   const third = await postBooking(free.id, "racer-c@example.com");
   assert.equal(third.status, 409);
 });
+
+test("concurrent POSTs for different slots get unique booking IDs", async () => {
+  const slotsResp = await fetch(`${BASE}/api/slots`);
+  const { slots } = await slotsResp.json() as { slots: Slot[] };
+  const free = slots.filter((s) => !s.taken).slice(0, 2);
+  assert.equal(free.length, 2, "expected at least two free slots");
+
+  const [a, b] = await Promise.all([
+    postBooking(free[0]!.id, "id-a@example.com"),
+    postBooking(free[1]!.id, "id-b@example.com"),
+  ]);
+
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 201);
+
+  const bookingA = await a.json() as Booking;
+  const bookingB = await b.json() as Booking;
+  assert.notEqual(bookingA.id, bookingB.id, "booking IDs must be unique across concurrent creates");
+  assert.deepEqual(
+    [bookingA.slotId, bookingB.slotId].sort(),
+    [free[0]!.id, free[1]!.id].sort(),
+  );
+});

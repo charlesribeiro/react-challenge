@@ -7,9 +7,19 @@ export function isUpcomingSlot(startsAtIso: string, now: Date = new Date()): boo
 
 export async function fetchSlots(): Promise<Slot[]> {
   const r = await fetch("/api/slots");
-  const data = await r.json();
+  if (!r.ok) {
+    throw new Error("failed to load slots");
+  }
+  const data: unknown = await r.json();
+  const slots =
+    typeof data === "object" &&
+    data !== null &&
+    "slots" in data &&
+    Array.isArray((data as { slots: unknown }).slots)
+      ? ((data as { slots: Slot[] }).slots)
+      : [];
   // Defense in depth if the API ever returns elapsed slots
-  return (data.slots as Slot[]).filter((s) => isUpcomingSlot(s.startsAt));
+  return slots.filter((s) => isUpcomingSlot(s.startsAt));
 }
 
 export async function createBooking(input: {
@@ -24,10 +34,17 @@ export async function createBooking(input: {
     body: JSON.stringify(input),
   });
   if (!r.ok) {
-    const err = await r.json().catch(() => ({}));
-    throw new Error(err.error ?? "booking failed");
+    const err: unknown = await r.json().catch(() => ({}));
+    const message =
+      typeof err === "object" &&
+      err !== null &&
+      "error" in err &&
+      typeof (err as { error: unknown }).error === "string"
+        ? (err as { error: string }).error
+        : "booking failed";
+    throw new Error(message);
   }
-  return r.json();
+  return r.json() as Promise<Booking>;
 }
 
 export function formatSlot(startsAtIso: string): string {

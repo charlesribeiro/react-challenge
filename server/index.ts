@@ -29,6 +29,7 @@ type Booking = {
 
 const slots: Slot[] = generateSlots();
 const bookings: Booking[] = [];
+let nextBookingId = 1;
 
 function generateSlots(): Slot[] {
   // 24 slots, one per hour starting today 00:00 UTC
@@ -84,7 +85,7 @@ app.post("/api/bookings", (req: Request, res: Response) => {
   }
 
   const booking: Booking = {
-    id: "b" + (bookings.length + 1),
+    id: "b" + nextBookingId++,
     slotId,
     customerName: customerName ?? "",
     customerEmail,
